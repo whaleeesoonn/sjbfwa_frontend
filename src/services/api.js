@@ -1,25 +1,45 @@
-import axios from "axios";
+import axios from 'axios'
+import { loadSession, clearSession } from './session'
 
-// Read the API base URL from the frontend .env file (VITE_API_URL)
-// Fallback to http://localhost:8000 if not defined.
+// Read the API base URL from the frontend .env file (VITE_API_URL).
+// Fallback to http://localhost:8000 when not defined.
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || "http://localhost:8000",
+  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
   headers: {
-    "Content-type": "application/json",
+    'Content-type': 'application/json',
   },
-});
+})
 
-// Attach the JWT access token (from localStorage session) to every request.
+// Attach the JWT access token (from the validated session) to every request.
 api.interceptors.request.use(
   (config) => {
-    const session = JSON.parse(localStorage.getItem("sjbfwa_session") || "null");
+    const session = loadSession()
     if (session && session.access_token) {
-      config.headers.Authorization = `Bearer ${session.access_token}`;
+      config.headers.Authorization = `Bearer ${session.access_token}`
     }
-    return config;
+    return config
   },
-  (error) => Promise.reject(error)
-);
+  (error) => Promise.reject(error),
+)
 
-export default api;
+// Clear expired/invalid sessions and send the user back to the correct login.
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    if (error?.response?.status === 401) {
+      const wasAdmin = loadSession()?.role === 'admin'
+      clearSession()
 
+      const onLoginScreen =
+        window.location.pathname === '/' || window.location.pathname === '/admin/login'
+
+      if (!onLoginScreen) {
+        window.location.assign(wasAdmin ? '/admin/login' : '/')
+      }
+    }
+
+    return Promise.reject(error)
+  },
+)
+
+export default api

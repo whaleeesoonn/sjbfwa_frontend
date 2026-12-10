@@ -1,79 +1,230 @@
+<script setup>
+import { X } from 'lucide-vue-next'
+
+defineProps({
+  navItems: {
+    type: Array,
+    required: true,
+  },
+  activeTab: {
+    type: String,
+    required: true,
+  },
+  open: {
+    type: Boolean,
+    default: false,
+  },
+})
+
+defineEmits(['select', 'close'])
+</script>
+
 <template>
-  <aside class="sidebar">
+  <aside class="sidebar" :class="{ open }">
+    <div class="side-head">
+      <span>Navigation</span>
+      <button
+        class="side-close"
+        type="button"
+        @click="$emit('close')"
+        aria-label="Close navigation"
+      >
+        <X :size="18" aria-hidden="true" />
+      </button>
+    </div>
+
     <p class="side-label">Menu</p>
-    <a
+
+    <button
       v-for="item in navItems"
       :key="item.key"
+      type="button"
       class="side-item"
       :class="{ active: activeTab === item.key }"
+      :aria-current="activeTab === item.key ? 'page' : undefined"
       @click="$emit('select', item)"
     >
-      <span class="s-ic">
-        <component :is="item.icon" :size="16" />
+      <span class="s-ic" aria-hidden="true">
+        <component :is="item.icon" :size="18" :stroke-width="1.9" />
       </span>
-      {{ item.label }}
-    </a>
+      <span class="side-label-text">{{ item.label }}</span>
+    </button>
   </aside>
 </template>
 
-<script>
-export default {
-  name: "Sidebar",
-  props: {
-    navItems: {
-      type: Array,
-      required: true,
-    },
-    activeTab: {
-      type: String,
-      required: true,
-    },
-  },
-  emits: ["select"],
-};
-</script>
-
 <style scoped>
 .sidebar {
-  width: 230px;
-  background: #fff;
-  border-right: 1px solid var(--line);
-  padding: 22px 14px;
   display: flex;
   flex-direction: column;
   gap: 4px;
+  flex-shrink: 0;
+  width: 244px;
+  padding: 22px 14px;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
 }
+
+.side-head {
+  display: none;
+}
+
 .side-label {
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 1px;
-  color: var(--muted);
   margin: 0 10px 10px;
-  font-weight: 700;
+  color: var(--color-text-subtle);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
 }
+
 .side-item {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 12px 14px;
-  border-radius: 8px;
-  cursor: pointer;
-  font-size: 14px;
+  width: 100%;
+  padding: 11px 12px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: var(--color-text-muted);
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--ink);
-  transition: background .2s, color .2s, transform .15s;
+  text-align: left;
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast),
+    border-color var(--transition-fast);
 }
-.side-item:hover { background: var(--green-50); color: var(--green-700); transform: translateX(2px); }
-.side-item.active { background: var(--green-900); color: #fff; box-shadow: 0 4px 12px rgba(14,61,36,.25); }
-.side-item .s-ic { font-size: 16px; }
 
-/* Admin gold theme — parent applies `role-admin` higher up in the tree.
-   :global() is needed here because that class lives outside this
-   component's scoped style boundary. */
-:global(.role-admin) .side-item.active { background: var(--gold); box-shadow: 0 4px 12px rgba(180,140,30,.25); }
+.side-item:hover {
+  background: var(--color-primary-50);
+  color: var(--color-primary-800);
+}
+
+.side-item.active {
+  background: var(--color-primary-50);
+  border-color: var(--color-primary-100);
+  color: var(--color-primary-800);
+  font-weight: 700;
+}
+
+.side-item.active::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -15px;
+  width: 3px;
+  height: 22px;
+  background: var(--color-primary-700);
+  border-radius: 0 3px 3px 0;
+  transform: translateY(-50%);
+}
+
+.s-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  background: var(--color-surface-subtle);
+  border-radius: 7px;
+  color: var(--color-text-muted);
+  transition:
+    background var(--transition-fast),
+    color var(--transition-fast);
+}
+
+.side-item:hover .s-ic {
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
+}
+
+.side-item.active .s-ic {
+  background: var(--color-primary-700);
+  color: #fff;
+}
+
+.side-label-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Admin theme */
+:global(.role-admin) .side-item.active {
+  background: var(--color-accent-100);
+  border-color: #f0e1b0;
+  color: var(--color-accent-700);
+}
+
+:global(.role-admin) .side-item.active::before {
+  background: var(--color-accent-600);
+}
+
+:global(.role-admin) .side-item.active .s-ic {
+  background: var(--color-accent-600);
+  color: #fff;
+}
 
 @media (max-width: 900px) {
-  .sidebar { width: 100%; flex-direction: row; flex-wrap: wrap; border-right: none; border-bottom: 1px solid var(--line); }
-  .side-label { display: none; }
+  .sidebar {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 90;
+    width: min(84%, 300px);
+    padding: 16px;
+    border-right: 1px solid var(--color-border);
+    box-shadow: var(--shadow-lg);
+    overflow-y: auto;
+    transform: translateX(-104%);
+    transition: transform 0.26s ease;
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .side-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px 14px;
+    margin-bottom: 10px;
+    border-bottom: 1px solid var(--color-border);
+    color: var(--color-primary-900);
+    font-size: 14px;
+    font-weight: 800;
+  }
+
+  .side-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    background: var(--color-surface-subtle);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-sm);
+    color: var(--color-text-muted);
+  }
+
+  .side-close:hover {
+    background: var(--color-primary-50);
+    color: var(--color-primary-800);
+  }
+
+  .side-label {
+    display: block;
+  }
+
+  .side-item {
+    padding: 12px;
+    font-size: 14px;
+  }
 }
 </style>

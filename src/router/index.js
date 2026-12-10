@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import LandingPage from '../pages/LandingPage.vue'
+import AdminLogin from '../pages/AdminLogin.vue'
 import Dashboard from '../pages/Dashboard.vue'
 import Members from '@/pages/Members.vue'
 import Finance from '@/pages/Finance.vue'
+import { loadSession, clearSession } from '@/services/session'
 
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
@@ -11,63 +13,82 @@ const router = createRouter({
       path: '/',
       name: 'LandingPage',
       component: LandingPage,
+      meta: { title: 'San Juan Baybay Fisherfolks & Workers Association' },
+    },
+    {
+      path: '/admin/login',
+      name: 'AdminLogin',
+      component: AdminLogin,
+      meta: { guestOnly: true, title: 'Administrator Login' },
     },
     {
       path: '/dashboard',
       name: 'Dashboard',
       component: Dashboard,
-      meta: {
-        requiresAuth: true
-      }
+      meta: { requiresAuth: true, title: 'Dashboard' },
     },
     {
       path: '/members',
       component: Dashboard,
-      meta: {
-        requiresAuth: true
-      },
+      meta: { requiresAuth: true },
       children: [
         {
           path: '',
           name: 'Members',
           component: Members,
-        }
-      ]
+          meta: { requiresAuth: true, roles: ['admin'], title: 'Members' },
+        },
+      ],
     },
     {
       path: '/financial',
       component: Dashboard,
-      meta: {
-        requiresAuth: true
-      },
+      meta: { requiresAuth: true },
       children: [
         {
           path: '',
           name: 'Financial',
           component: Finance,
-        }
-      ]
+          meta: { requiresAuth: true, roles: ['admin'], title: 'Financial' },
+        },
+      ],
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
     },
   ],
 })
 
-// Simple auth guard: only allow /dashboard when a session exists
-// (admin sessions must include a JWT access token)
-router.beforeEach((to, from, next) => {
-  const raw = localStorage.getItem('sjbfwa_session')
-  const session = raw ? JSON.parse(raw) : null
-  const hasSession = session && session.role
-  const adminTokenValid = !(session && session.role === 'admin' && !session.access_token)
+router.beforeEach((to) => {
+  const session = loadSession()
+  const isAuthenticated = Boolean(session)
+  const allowedRoles = to.meta.roles
 
-  if (to.meta.requiresAuth && !(hasSession && adminTokenValid)) {
-    localStorage.removeItem('sjbfwa_session')
-    next('/')
-  } else if (to.path === '/' && hasSession && adminTokenValid) {
-    // Already logged in -> straight to dashboard
-    next('/dashboard')
-  } else {
-    next()
+  if (to.meta.requiresAuth && !isAuthenticated) {
+    clearSession()
+    return { name: 'LandingPage', query: { redirect: to.fullPath } }
   }
+
+  if (to.meta.guestOnly && isAuthenticated) {
+    return { name: 'Dashboard' }
+  }
+
+  if (isAuthenticated && Array.isArray(allowedRoles) && !allowedRoles.includes(session.role)) {
+    return { name: 'Dashboard' }
+  }
+
+  if (to.name === 'LandingPage' && isAuthenticated) {
+    return { name: 'Dashboard' }
+  }
+
+  return true
+})
+
+router.afterEach((to) => {
+  document.title = to.meta.title
+    ? `${to.meta.title} | SJBFWA`
+    : 'San Juan Baybay Fisherfolks & Workers Association'
 })
 
 export default router
