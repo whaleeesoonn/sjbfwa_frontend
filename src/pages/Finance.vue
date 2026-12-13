@@ -1,25 +1,44 @@
 <template>
   <div class="finance">
+    <NotificationPopup
+      :open="notify.open"
+      :tone="notify.tone"
+      :title="notify.title"
+      :message="notify.message"
+      @close="notify.open = false"
+    />
+
+    <EditTransactionModal
+      :open="editModal.open"
+      :transaction="editModal.transaction"
+      :members="memberDirectory"
+      :months="months"
+      :saving="editSaving"
+      :error="editError"
+      @close="closeEditModal"
+      @save="saveEditedTransaction"
+    />
+
     <!-- HEADER -->
     <ModuleHead
       :icon="icons.walletCards"
       title="Finance Entry"
-      subtitle="Look up a member by ID to post savings, loans, dues, grants and penalties"
+      subtitle="Look up a member by name or ID to post savings, loans, dues, Social Funds and penalties"
     />
 
     <!-- MEMBER LOOKUP -->
     <div class="lookup-bar">
       <div class="lookup-field">
-        <label for="member-lookup">Member ID</label>
+        <label for="member-lookup">Member Name or ID</label>
 
         <input
           id="member-lookup"
           v-model.trim="searchId"
           @keyup.enter="lookupMember"
           type="text"
-          placeholder="e.g. SJB-001"
+          placeholder="Search by member name or Member ID..."
           class="lookup-input"
-          maxlength="32"
+          maxlength="120"
           autocomplete="off"
           spellcheck="false"
         />
@@ -34,7 +53,7 @@
 
       <div class="lookup-hint" v-if="!activeMember">
         <Info :size="13" aria-hidden="true" />
-        Enter the Member ID created by the admin.
+        Search using the member's full name or Member ID.
       </div>
 
       <p class="lookup-error" v-if="lookupError" role="alert">
@@ -49,7 +68,9 @@
 
       <p>No member loaded yet</p>
 
-      <span> Enter a Member ID above to pull up their profile and post a transaction. </span>
+      <span>
+        Search by member name or Member ID above to pull up a profile and post a transaction.
+      </span>
     </div>
 
     <!-- LOADING -->
@@ -100,13 +121,18 @@
           </div>
 
           <div class="p-item">
-            <span>Grants Received</span>
-            <b>{{ fmt(activeMember.grantsReceived) }}</b>
+            <span>Social Funds Balance</span>
+            <b>{{ fmt(activeMember.socialFundsBalance) }}</b>
           </div>
 
           <div class="p-item">
             <span>Penalties Owed</span>
             <b>{{ fmt(activeMember.penaltiesOwed) }}</b>
+          </div>
+
+          <div class="p-item">
+            <span>Loan Penalties</span>
+            <b>{{ fmt(activeMember.loanPenaltyTotal) }}</b>
           </div>
 
           <div class="p-item">
@@ -247,42 +273,58 @@
             </div>
           </template>
 
-          <!-- GRANTS -->
-          <template v-else-if="activeCategory === 'grants'">
+          <!-- SOCIAL FUNDS -->
+          <template v-else-if="activeCategory === 'social'">
             <div class="f-row">
-              <div class="f-field wide">
-                <label for="grants-purpose">Purpose</label>
+              <div class="f-field">
+                <label for="social-type">Type</label>
 
-                <input
-                  id="grants-purpose"
-                  type="text"
-                  v-model.trim="forms.grants.purpose"
-                  placeholder="e.g. Medical assistance"
-                  maxlength="120"
-                  required
-                />
+                <select id="social-type" v-model="forms.social.type">
+                  <option value="Deposit">Deposit</option>
+
+                  <option value="Withdrawal">Withdrawal</option>
+                </select>
               </div>
 
               <div class="f-field">
-                <label for="grants-amount">Amount (₱)</label>
+                <label for="social-amount">Amount (₱)</label>
 
                 <input
-                  id="grants-amount"
+                  id="social-amount"
                   type="number"
                   min="0.01"
                   max="100000000"
                   step="0.01"
-                  v-model.number="forms.grants.amount"
+                  v-model.number="forms.social.amount"
                   required
                 />
               </div>
 
               <div class="f-field">
-                <label for="grants-date">Date</label>
+                <label for="social-date">Date</label>
 
-                <input id="grants-date" type="date" v-model="forms.grants.date" required />
+                <input id="social-date" type="date" v-model="forms.social.date" required />
               </div>
             </div>
+
+            <div class="f-row">
+              <div class="f-field wide">
+                <label for="social-purpose">Description / Remarks (optional)</label>
+
+                <input
+                  id="social-purpose"
+                  type="text"
+                  v-model.trim="forms.social.purpose"
+                  placeholder="e.g. Medical assistance"
+                  maxlength="255"
+                />
+              </div>
+            </div>
+
+            <p class="balance-note">
+              Available Social Funds balance:
+              <b>{{ fmt(activeMember.socialFundsBalance) }}</b>
+            </p>
           </template>
 
           <!-- PENALTIES -->
@@ -383,19 +425,28 @@
               <tr>
                 <th scope="col">Date</th>
 
-                <th scope="col" v-if="historyCategory === 'savings' || historyCategory === 'loan'">
+                <th
+                  scope="col"
+                  v-if="
+                    historyCategory === 'savings' ||
+                    historyCategory === 'loan' ||
+                    historyCategory === 'social'
+                  "
+                >
                   Type
                 </th>
 
                 <th scope="col" v-if="historyCategory === 'dues'">Month</th>
 
-                <th scope="col" v-if="historyCategory === 'grants'">Purpose</th>
+                <th scope="col" v-if="historyCategory === 'social'">Purpose</th>
 
                 <th scope="col" v-if="historyCategory === 'penalties'">Reason</th>
 
                 <th scope="col" class="num">Amount</th>
 
                 <th scope="col" v-if="historyCategory === 'penalties'">Status</th>
+
+                <th scope="col" class="actions-col">Actions</th>
               </tr>
             </thead>
 
@@ -405,7 +456,13 @@
                   {{ formatDate(r.date) }}
                 </td>
 
-                <td v-if="historyCategory === 'savings' || historyCategory === 'loan'">
+                <td
+                  v-if="
+                    historyCategory === 'savings' ||
+                    historyCategory === 'loan' ||
+                    historyCategory === 'social'
+                  "
+                >
                   {{ r.type }}
                 </td>
 
@@ -413,7 +470,7 @@
                   {{ r.month }}
                 </td>
 
-                <td v-if="historyCategory === 'grants'">
+                <td v-if="historyCategory === 'social'">
                   {{ r.purpose }}
                 </td>
 
@@ -430,6 +487,18 @@
                     {{ r.status }}
                   </span>
                 </td>
+
+                <td class="actions-col">
+                  <button
+                    type="button"
+                    class="edit-entry-btn"
+                    @click="openHistoryEdit(r)"
+                    aria-label="Edit transaction"
+                    title="Edit transaction"
+                  >
+                    <Pencil :size="14" aria-hidden="true" />
+                  </button>
+                </td>
               </tr>
             </tbody>
           </table>
@@ -443,6 +512,127 @@
         </div>
       </div>
     </div>
+
+    <!-- TRANSACTION RECORDS + SEARCH -->
+    <section class="panel records-panel">
+      <div class="records-head">
+        <div>
+          <h3>Transaction Records</h3>
+          <p>Search all active member transactions, then edit any entry safely.</p>
+        </div>
+
+        <span class="records-count"
+          >{{ recordCount }} record{{ recordCount === 1 ? '' : 's' }}</span
+        >
+      </div>
+
+      <div class="records-search">
+        <Search :size="16" aria-hidden="true" />
+
+        <input
+          v-model.trim="recordQuery"
+          type="text"
+          placeholder="Search by member name or Member ID..."
+          aria-label="Search transactions by member name or Member ID"
+          maxlength="100"
+          autocomplete="off"
+          spellcheck="false"
+          @input="queueRecordSearch"
+          @keyup.enter="loadTransactions"
+        />
+
+        <button
+          v-if="recordQuery"
+          type="button"
+          class="records-clear"
+          aria-label="Clear transaction search"
+          @click="clearRecordSearch"
+        >
+          <X :size="15" aria-hidden="true" />
+        </button>
+
+        <button
+          type="button"
+          class="records-refresh"
+          aria-label="Refresh transactions"
+          title="Refresh transactions"
+          @click="loadTransactions"
+        >
+          <RefreshCw :size="15" aria-hidden="true" />
+        </button>
+      </div>
+
+      <div v-if="loadingTransactions" class="records-state">
+        <LoaderCircle :size="24" class="spin" aria-hidden="true" />
+        Loading transactions…
+      </div>
+
+      <div v-else-if="transactionsError" class="records-state error">
+        <CircleAlert :size="20" aria-hidden="true" />
+        {{ transactionsError }}
+      </div>
+
+      <div v-else-if="!recordTransactions.length" class="records-state">
+        <ReceiptText :size="22" aria-hidden="true" />
+        No matching transactions found. Try another member name or Member ID.
+      </div>
+
+      <div v-else class="table-wrap records-table">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th scope="col">Date</th>
+              <th scope="col">Member</th>
+              <th scope="col">Category</th>
+              <th scope="col">Type</th>
+              <th scope="col">Details</th>
+              <th scope="col" class="num">Amount</th>
+              <th scope="col" class="actions-col">Actions</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            <tr v-for="tx in recordTransactions" :key="tx.key">
+              <td>{{ formatDate(tx.date) }}</td>
+
+              <td>
+                <b class="tx-member">{{ tx.member }}</b>
+                <span class="tx-mid">{{ tx.memberId }}</span>
+              </td>
+
+              <td>
+                <span class="category-chip" :class="tx.category">
+                  {{ categoryLabelFor(tx.category) }}
+                </span>
+              </td>
+
+              <td>{{ tx.type }}</td>
+
+              <td class="tx-details">
+                {{ tx.description || '—' }}
+                <span v-if="tx.status" class="badge" :class="tx.status">{{ tx.status }}</span>
+              </td>
+
+              <td class="num" :class="Number(tx.amount) >= 0 ? 'pos' : 'neg'">
+                {{ fmt(tx.amount) }}
+              </td>
+
+              <td class="actions-col">
+                <button
+                  type="button"
+                  class="edit-entry-btn"
+                  @click="openTransactionEdit(tx)"
+                  aria-label="Edit transaction"
+                  title="Edit transaction"
+                >
+                  <Pencil :size="14" aria-hidden="true" />
+                </button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
   </div>
 </template>
 
@@ -450,6 +640,8 @@
 import { h, markRaw } from 'vue'
 
 import api from '../services/api'
+import NotificationPopup from '../components/NotificationPopup.vue'
+import EditTransactionModal from '../components/EditTransactionModal.vue'
 
 import {
   WalletCards,
@@ -466,6 +658,9 @@ import {
   CircleAlert,
   Info,
   LoaderCircle,
+  Pencil,
+  RefreshCw,
+  ReceiptText,
 } from 'lucide-vue-next'
 
 /* =========================================================
@@ -560,8 +755,8 @@ const CATEGORIES = [
   },
 
   {
-    key: 'grants',
-    label: 'Grants',
+    key: 'social',
+    label: 'Social Funds',
     icon: markRaw(HandHeart),
   },
 
@@ -611,7 +806,8 @@ function freshForms() {
       date: todayISO(),
     },
 
-    grants: {
+    social: {
+      type: 'Deposit',
       purpose: '',
       amount: null,
       date: todayISO(),
@@ -635,6 +831,8 @@ export default {
 
   components: {
     ModuleHead,
+    NotificationPopup,
+    EditTransactionModal,
     Search,
     UserSearch,
     X,
@@ -644,6 +842,9 @@ export default {
     CircleAlert,
     Info,
     LoaderCircle,
+    Pencil,
+    RefreshCw,
+    ReceiptText,
   },
 
   data() {
@@ -656,6 +857,7 @@ export default {
       searchId: '',
       lookupError: '',
       loadingMember: false,
+      memberDirectory: [],
 
       /* CURRENT MEMBER */
       activeMember: null,
@@ -674,6 +876,29 @@ export default {
       submitting: false,
       submitError: '',
       justSubmitted: false,
+
+      /* NOTIFICATION POPUP */
+      notify: {
+        open: false,
+        tone: 'error',
+        title: '',
+        message: '',
+      },
+
+      /* TRANSACTION SEARCH */
+      recordQuery: '',
+      recordTransactions: [],
+      loadingTransactions: false,
+      transactionsError: '',
+      searchTimer: null,
+
+      /* EDIT MODAL */
+      editModal: {
+        open: false,
+        transaction: null,
+      },
+      editSaving: false,
+      editError: '',
     }
   },
 
@@ -695,7 +920,7 @@ export default {
         savings: 'savingsRecords',
         loan: 'loanRecords',
         dues: 'duesRecords',
-        grants: 'grantRecords',
+        social: 'grantRecords',
         penalties: 'penaltyRecords',
       }
 
@@ -711,6 +936,21 @@ export default {
         return dateB - dateA
       })
     },
+
+    recordCount() {
+      return this.recordTransactions.length
+    },
+  },
+
+  mounted() {
+    this.loadMembers()
+    this.loadTransactions()
+  },
+
+  beforeUnmount() {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+    }
   },
 
   /* =======================================================
@@ -718,6 +958,233 @@ export default {
   ======================================================= */
 
   methods: {
+    async loadMembers() {
+      try {
+        const response = await api.get('/member/')
+
+        const members = Array.isArray(response.data) ? response.data : []
+
+        this.memberDirectory = members.map((member) => ({
+          id: String(member.MemberID || ''),
+          name: String(member.fullname || ''),
+        }))
+      } catch {
+        this.memberDirectory = []
+      }
+    },
+
+    resolveMemberId(query) {
+      const term = String(query || '')
+        .trim()
+        .toLowerCase()
+
+      if (!term) {
+        return { error: 'Enter a member name or Member ID to search.' }
+      }
+
+      const exactId = this.memberDirectory.find((member) => member.id.toLowerCase() === term)
+      if (exactId) {
+        return { id: exactId.id }
+      }
+
+      const matches = this.memberDirectory.filter(
+        (member) =>
+          member.name.toLowerCase() === term ||
+          member.name.toLowerCase().includes(term) ||
+          member.id.toLowerCase().includes(term),
+      )
+
+      const exactName = matches.filter((member) => member.name.toLowerCase() === term)
+
+      if (exactName.length === 1) {
+        return { id: exactName[0].id }
+      }
+
+      if (matches.length === 1) {
+        return { id: matches[0].id }
+      }
+
+      if (matches.length > 1) {
+        return {
+          error: `Multiple members match "${query}". Enter the exact Member ID to continue.`,
+        }
+      }
+
+      return { error: `No member found for "${query}".` }
+    },
+
+    dispatchFinanceUpdate() {
+      window.dispatchEvent(new CustomEvent('sjbfwa:finance-updated'))
+    },
+
+    async loadTransactions() {
+      this.loadingTransactions = true
+      this.transactionsError = ''
+
+      try {
+        const response = await api.get('/finance/search', {
+          params: {
+            q: this.recordQuery.trim(),
+          },
+        })
+
+        this.recordTransactions = Array.isArray(response.data?.transactions)
+          ? response.data.transactions
+          : []
+      } catch (error) {
+        this.recordTransactions = []
+
+        if (error.response?.status === 403) {
+          this.transactionsError = 'Only admins can search all financial transactions.'
+        } else {
+          this.transactionsError = 'Unable to load transactions. Please try again.'
+        }
+      } finally {
+        this.loadingTransactions = false
+      }
+    },
+
+    queueRecordSearch() {
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer)
+      }
+
+      this.searchTimer = setTimeout(() => {
+        this.loadTransactions()
+      }, 300)
+    },
+
+    clearRecordSearch() {
+      this.recordQuery = ''
+
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer)
+      }
+
+      this.loadTransactions()
+    },
+
+    openTransactionEdit(transaction) {
+      if (!transaction) return
+
+      this.editError = ''
+      this.editModal = {
+        open: true,
+        transaction,
+      }
+    },
+
+    openHistoryEdit(row) {
+      const category = this.historyCategory
+
+      this.openTransactionEdit({
+        key: `${category}-${row.id}`,
+        category,
+        recordId: row.id,
+        memberId: this.activeMember?.id || '',
+        member: this.activeMember?.name || '',
+        type:
+          row.type ||
+          (category === 'dues' ? 'Monthly Dues' : category === 'penalties' ? 'Penalty' : ''),
+        amount: Math.abs(Number(row.amount) || 0),
+        date: row.date,
+        description: row.purpose || row.reason || row.month || '',
+        month: row.month || null,
+        status: row.status || null,
+        source: row.source || null,
+      })
+    },
+
+    closeEditModal() {
+      if (this.editSaving) return
+
+      this.editModal = { open: false, transaction: null }
+      this.editError = ''
+    },
+
+    async saveEditedTransaction(payload) {
+      const transaction = this.editModal.transaction
+
+      if (!transaction) return
+
+      if (!window.confirm('Are you sure you want to update this financial transaction?')) {
+        return
+      }
+
+      this.editSaving = true
+      this.editError = ''
+
+      try {
+        const response = await api.put(
+          `/finance/transactions/${transaction.category}/${transaction.recordId}`,
+          {
+            memberId: payload.memberId,
+            type: payload.type || undefined,
+            amount: Number(payload.amount),
+            date: payload.date,
+            month: payload.month || undefined,
+            description: payload.description || undefined,
+            status: payload.status || undefined,
+          },
+        )
+
+        this.editModal = { open: false, transaction: null }
+
+        const editedMemberId = response.data?.memberId
+        const originalMemberId = response.data?.originalMemberId
+
+        if (
+          this.activeMember &&
+          [editedMemberId, originalMemberId].includes(this.activeMember.id)
+        ) {
+          await this.refreshActiveMember(this.activeMember.id)
+        }
+
+        await this.loadTransactions()
+        this.dispatchFinanceUpdate()
+
+        this.showNotification(
+          'success',
+          'Transaction Updated',
+          'The financial transaction was updated and affected balances were recalculated.',
+        )
+      } catch (error) {
+        const detail = error.response?.data?.detail
+
+        if (error.response?.status === 400) {
+          this.editError =
+            typeof detail === 'string'
+              ? detail
+              : 'This transaction could not be updated because it would create an invalid balance.'
+        } else if (error.response?.status === 404) {
+          this.editError = 'Transaction or member not found. Refresh the list and try again.'
+        } else if (error.response?.status === 422) {
+          if (Array.isArray(detail)) {
+            this.editError = detail.map((item) => item.msg || 'Invalid input').join(', ')
+          } else {
+            this.editError =
+              typeof detail === 'string'
+                ? detail
+                : 'The information entered is invalid. Please review the fields.'
+          }
+        } else {
+          this.editError = 'Unable to update this transaction. Please try again.'
+        }
+      } finally {
+        this.editSaving = false
+      }
+    },
+
+    async refreshActiveMember(memberId) {
+      try {
+        const response = await api.get(`/finance/${encodeURIComponent(memberId)}`)
+
+        this.activeMember = this.memberFromApi(response.data)
+      } catch {
+        // Keep the current profile when a refresh fails; the next lookup will restore it.
+      }
+    },
+
     memberFromApi(data) {
       const safe = data && typeof data === 'object' ? data : {}
       const records = (value) => (Array.isArray(value) ? value : [])
@@ -732,14 +1199,21 @@ export default {
         loanBalance: Number(safe.loanBalance) || 0,
         duesPaidCount: Number(safe.duesPaidCount) || 0,
         grantsReceived: Number(safe.grantsReceived) || 0,
+        socialFundsBalance: Number(safe.socialFundsBalance) || 0,
         penaltiesOwed: Number(safe.penaltiesOwed) || 0,
+        loanPenaltyTotal: Number(safe.loanPenaltyTotal) || 0,
 
         savingsRecords: records(safe.savingsRecords),
         loanRecords: records(safe.loanRecords),
         duesRecords: records(safe.duesRecords),
         grantRecords: records(safe.grantRecords),
         penaltyRecords: records(safe.penaltyRecords),
+        loanPenalties: records(safe.loanPenalties),
       }
+    },
+
+    showNotification(tone, title, message) {
+      this.notify = { open: true, tone, title, message }
     },
 
     /* -------------------------------------------------------
@@ -822,6 +1296,8 @@ export default {
 
       this.justSubmitted = false
 
+      this.notify.open = false
+
       this.forms = freshForms()
     },
 
@@ -835,19 +1311,25 @@ export default {
     ------------------------------------------------------- */
 
     async lookupMember() {
-      const id = this.searchId.trim().toUpperCase()
+      const query = this.searchId.trim()
 
       this.lookupError = ''
       this.submitError = ''
       this.justSubmitted = false
 
-      if (!id) {
+      if (!this.memberDirectory.length) {
+        await this.loadMembers()
+      }
+
+      const resolved = this.resolveMemberId(query)
+
+      if (resolved.error) {
         this.activeMember = null
-
-        this.lookupError = 'Enter a Member ID to search.'
-
+        this.lookupError = resolved.error
         return
       }
+
+      const id = resolved.id
 
       this.loadingMember = true
 
@@ -867,7 +1349,7 @@ export default {
         this.activeMember = null
 
         if (error.response?.status === 404) {
-          this.lookupError = `No member found for "${id}".`
+          this.lookupError = `No member found for "${query}".`
         } else if (error.response?.status === 500) {
           this.lookupError = 'The server encountered an error while loading this member.'
         } else {
@@ -901,6 +1383,30 @@ export default {
         this.submitError = 'Please enter an amount greater than zero.'
 
         return
+      }
+
+      const inCents = (value) => Math.round((Number(value) || 0) * 100)
+
+      if (category === 'savings' && form.type === 'Withdrawal') {
+        if (inCents(form.amount) > inCents(this.activeMember.savings)) {
+          this.submitError =
+            'Insufficient Balance! Your available savings balance is not enough to complete this withdrawal.'
+
+          this.showNotification('error', 'Insufficient Balance', this.submitError)
+
+          return
+        }
+      }
+
+      if (category === 'social' && form.type === 'Withdrawal') {
+        if (inCents(form.amount) > inCents(this.activeMember.socialFundsBalance)) {
+          this.submitError =
+            "Insufficient Balance! The member's available Social Funds balance is not enough to complete this withdrawal."
+
+          this.showNotification('error', 'Insufficient Balance', this.submitError)
+
+          return
+        }
       }
 
       this.submitting = true
@@ -955,13 +1461,15 @@ export default {
         }
 
         /* =================================================
-           GRANTS
+           SOCIAL FUNDS
            
            POST /finance/SJB-001/grants
         ================================================= */
-        else if (category === 'grants') {
+        else if (category === 'social') {
           const payload = {
-            purpose: form.purpose.trim(),
+            type: form.type,
+
+            purpose: form.purpose.trim() || null,
 
             amount: Number(form.amount),
 
@@ -1011,11 +1519,30 @@ export default {
 
         this.justSubmitted = true
 
+        await this.loadTransactions()
+
+        this.dispatchFinanceUpdate()
+
+        this.showNotification(
+          'success',
+          'Transaction Posted',
+          `Entry successfully posted for ${this.activeMember.name}.`,
+        )
+
         setTimeout(() => {
           this.justSubmitted = false
         }, 2500)
       } catch (error) {
-        if (error.response?.status === 404) {
+        if (error.response?.status === 400) {
+          const detail = error.response?.data?.detail
+
+          this.submitError =
+            typeof detail === 'string'
+              ? detail
+              : 'This transaction could not be completed. Please review the amount and try again.'
+
+          this.showNotification('error', 'Transaction Failed', this.submitError)
+        } else if (error.response?.status === 404) {
           this.submitError = 'Member not found. Please search for the Member ID again.'
         } else if (error.response?.status === 422) {
           const detail = error.response?.data?.detail
@@ -1158,6 +1685,20 @@ export default {
   font-weight: 600;
 }
 
+.balance-note {
+  margin: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--green-200);
+  border-radius: 8px;
+  background: var(--green-50);
+  color: var(--green-800);
+  font-size: 12.5px;
+}
+
+.balance-note b {
+  font-variant-numeric: tabular-nums;
+}
+
 /* =========================================================
    BUTTONS
 ========================================================= */
@@ -1188,14 +1729,6 @@ export default {
   opacity: 0.65;
   cursor: not-allowed;
   transform: none;
-}
-
-.role-admin .btn-primary {
-  background: var(--gold);
-}
-
-.role-admin .btn-primary:hover {
-  background: #9c7d22;
 }
 
 .btn-ghost {
@@ -1387,11 +1920,6 @@ export default {
   color: #fff;
 }
 
-.role-admin .pill.active {
-  background: var(--gold);
-  border-color: var(--gold);
-}
-
 /* =========================================================
    FORM
 ========================================================= */
@@ -1567,6 +2095,210 @@ export default {
 }
 
 /* =========================================================
+   TRANSACTION RECORDS
+========================================================= */
+
+.records-panel {
+  margin-top: 22px;
+  min-width: 0;
+}
+
+.records-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+
+.records-head h3 {
+  margin: 0;
+  color: var(--green-900);
+  font-size: 17px;
+}
+
+.records-head p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.records-count {
+  flex-shrink: 0;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--green-50);
+  border: 1px solid var(--green-200);
+  color: var(--green-800);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.records-search {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 0 8px 0 12px;
+  margin-bottom: 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+  background: #fff;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.records-search:focus-within {
+  border-color: var(--green-700);
+  box-shadow: 0 0 0 3px rgba(14, 61, 36, 0.08);
+}
+
+.records-search input {
+  flex: 1;
+  min-width: 0;
+  padding: 11px 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+
+.records-clear,
+.records-refresh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.records-clear:hover,
+.records-refresh:hover {
+  background: var(--green-50);
+  color: var(--green-800);
+}
+
+.records-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 38px 16px;
+  color: var(--muted);
+  font-size: 13px;
+  text-align: center;
+}
+
+.records-state.error {
+  color: var(--color-danger-700);
+}
+
+.records-table {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.records-table .tbl {
+  min-width: 820px;
+}
+
+.tx-member {
+  display: block;
+  color: var(--green-900);
+  font-size: 13px;
+}
+
+.tx-mid {
+  display: block;
+  margin-top: 1px;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.tx-details {
+  max-width: 220px;
+  color: var(--muted);
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tx-details .badge {
+  margin-left: 6px;
+}
+
+.category-chip {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.category-chip.savings {
+  background: var(--green-100);
+  color: var(--green-800);
+}
+
+.category-chip.loan {
+  background: var(--color-primary-50);
+  color: var(--green-800);
+}
+
+.category-chip.dues {
+  background: #e4f6f4;
+  color: #0f766e;
+}
+
+.category-chip.social {
+  background: #fbf3df;
+  color: #8a6413;
+}
+
+.category-chip.penalties {
+  background: #fdecec;
+  color: #b3261e;
+}
+
+.actions-col {
+  width: 64px;
+  text-align: center !important;
+}
+
+.edit-entry-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: #fff;
+  color: var(--muted);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.edit-entry-btn:hover {
+  border-color: var(--green-700);
+  background: var(--green-50);
+  color: var(--green-800);
+}
+
+/* =========================================================
    RESPONSIVE
 ========================================================= */
 
@@ -1618,6 +2350,11 @@ export default {
   .submit-btn {
     width: 100%;
     justify-content: center;
+  }
+
+  .records-head {
+    flex-direction: column;
+    gap: 8px;
   }
 }
 </style>

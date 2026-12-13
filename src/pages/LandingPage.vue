@@ -113,11 +113,10 @@ import {
         <div class="hero-media reveal reveal-right in-view">
           <div class="blob hover-move">
             <img
-              src="https://images.unsplash.com/photo-1544551763-46a013bb70d5?w=700&q=80"
-              alt="Fisherfolk at work on the water"
+              src="../assets/tanon.jpg"
+              alt="San Juan Babay fisherfolk community"
               loading="eager"
               decoding="async"
-              referrerpolicy="no-referrer"
             />
           </div>
           <div class="dot dot1" aria-hidden="true"></div>
@@ -149,11 +148,10 @@ import {
 
         <div class="imgbox reveal reveal-right">
           <img
-            src="https://images.unsplash.com/photo-1519046904884-53103b34b206?w=700&q=80"
-            alt="Fishing community at the coast"
+            src="../assets/sjb.jpg"
+            alt="San Juan Babay Fisherfolk &amp; Workers Association members"
             loading="lazy"
             decoding="async"
-            referrerpolicy="no-referrer"
           />
         </div>
       </div>
@@ -200,7 +198,14 @@ import {
             :key="organization.name"
             :style="{ transitionDelay: index * 80 + 'ms' }"
           >
-            <div class="mark">{{ organization.abbr }}</div>
+            <div class="mark">
+              <img
+                :src="organization.logo"
+                :alt="`${organization.abbr} logo`"
+                loading="lazy"
+                decoding="async"
+              />
+            </div>
             <h3>{{ organization.name }}</h3>
             <p>{{ organization.desc }}</p>
           </article>
@@ -267,7 +272,9 @@ import {
         <div>
           <h4>Leadership</h4>
           <div class="pres-card">
-            <div class="av">MG</div>
+            <div class="av">
+              <img src="../assets/pres.jpg" :alt="`${president.name}, ${president.title}`" />
+            </div>
             <div>
               <b>{{ president.name }}</b>
               <span>{{ president.title }}</span>
@@ -322,6 +329,10 @@ import { markRaw } from 'vue'
 import { Fish, Ship, HeartHandshake, BookOpen, Waves, Anchor } from 'lucide-vue-next'
 import LoginForm from '../../layout/LoginForm.vue'
 import { saveSession } from '../services/session'
+import bfarLogo from '../assets/bfar.jpg'
+import daLogo from '../assets/da.png'
+import doleLogo from '../assets/dole.png'
+import sccLogo from '../assets/scc.jpg'
 
 export default {
   name: 'LandingPage',
@@ -354,21 +365,25 @@ export default {
           abbr: 'BFAR',
           name: 'Bureau of Fisheries and Aquatic Resources',
           desc: 'Provides technical support, fisherfolk registration (FishR), and sustainable fishing programs.',
+          logo: bfarLogo,
         },
         {
           abbr: 'DA',
           name: 'Department of Agriculture',
           desc: 'Extends farmer and fisherfolk enterprise programs, financing, and market linkages.',
+          logo: daLogo,
         },
         {
           abbr: 'DOLE',
           name: 'Department of Labor and Employment',
           desc: 'Supports fishery workers through livelihood assistance and skills programs.',
+          logo: doleLogo,
         },
         {
           abbr: 'LGU',
           name: 'Local Government Unit of San Carlos City, Negros Occidental',
           desc: 'Provides local recognition, facilities, and coordination support.',
+          logo: sccLogo,
         },
       ],
       activities: [

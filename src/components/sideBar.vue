@@ -153,22 +153,6 @@ defineEmits(['select', 'close'])
   white-space: nowrap;
 }
 
-/* Admin theme */
-:global(.role-admin) .side-item.active {
-  background: var(--color-accent-100);
-  border-color: #f0e1b0;
-  color: var(--color-accent-700);
-}
-
-:global(.role-admin) .side-item.active::before {
-  background: var(--color-accent-600);
-}
-
-:global(.role-admin) .side-item.active .s-ic {
-  background: var(--color-accent-600);
-  color: #fff;
-}
-
 @media (max-width: 900px) {
   .sidebar {
     position: fixed;

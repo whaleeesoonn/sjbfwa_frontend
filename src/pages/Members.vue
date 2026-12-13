@@ -376,7 +376,11 @@ export default {
     async removeMember(memberId) {
       if (!memberId) return
 
-      if (!window.confirm(`Are you sure you want to remove member ${memberId}?`)) {
+      if (
+        !window.confirm(
+          'Are you sure you want to delete this member? Their account and financial records will be moved to the Archive for 10 days before permanent deletion.',
+        )
+      ) {
         return
       }
 
@@ -388,11 +392,11 @@ export default {
         await api.delete(`/member/${encodeURIComponent(memberId)}`)
         await this.loadMembers()
 
-        this.formSuccess = 'Member removed successfully.'
+        this.formSuccess = `${memberId} was moved to the Archive. The record will be permanently deleted after 10 days.`
 
         setTimeout(() => {
           this.formSuccess = ''
-        }, 3500)
+        }, 5000)
       } catch (error) {
         const detail = error?.response?.data?.detail
         this.formError =
@@ -448,9 +452,9 @@ export default {
   flex-shrink: 0;
   width: 50px;
   height: 50px;
-  background: var(--color-accent-100);
+  background: var(--color-primary-100);
   border-radius: var(--radius-md);
-  color: var(--color-accent-700);
+  color: var(--color-primary-700);
 }
 
 .panel {

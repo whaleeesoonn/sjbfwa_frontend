@@ -171,182 +171,17 @@
 
         <!-- REPORTS -->
         <section v-if="activeTab === 'reports'" class="module">
-          <ModuleHead
-            :icon="icons.reports"
-            title="Reports"
-            subtitle="Penalties, settled loans and closed records"
-          />
-
-          <div class="stat-grid">
-            <article
-              class="stat-card"
-              v-for="(stat, index) in overviewStats"
-              :key="'r-' + stat.label"
-              :class="`tone-${stat.tone}`"
-              :style="{ transitionDelay: index * 70 + 'ms' }"
-            >
-              <div class="stat-ic">
-                <component :is="stat.icon" :size="21" :stroke-width="1.9" aria-hidden="true" />
-              </div>
-              <div class="stat-info">
-                <span>{{ stat.label }}</span>
-                <b>{{ fmt(stat.value) }}</b>
-                <small :class="stat.trend > 0 ? 'up' : stat.trend < 0 ? 'down' : ''">{{
-                  stat.note
-                }}</small>
-              </div>
-            </article>
-          </div>
-
-          <div class="panel">
-            <div class="panel-head">
-              <span class="p-ic"><ReceiptText :size="16" aria-hidden="true" /></span>
-              <h3>Full Activity Log</h3>
-            </div>
-
-            <div class="table-wrap activity-table-wrap">
-              <table class="tbl">
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">Type</th>
-                    <th scope="col">Details</th>
-                    <th scope="col" class="num">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="t in recentTransactions" :key="'rep-' + (t.id || t.date + t.details)">
-                    <td>{{ t.date }}</td>
-                    <td>
-                      <span class="badge" :class="t.type">{{ t.typeLabel }}</span>
-                    </td>
-                    <td>{{ t.details }}</td>
-                    <td class="num" :class="t.amount >= 0 ? 'pos' : 'neg'">{{ fmt(t.amount) }}</td>
-                  </tr>
-
-                  <tr v-if="!recentTransactions.length">
-                    <td colspan="4" class="empty-row">No activities recorded yet.</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <RouterView />
         </section>
 
         <!-- GRANTS -->
         <section v-if="activeTab === 'grants'" class="module">
-          <ModuleHead
-            :icon="icons.grants"
-            title="Grants"
-            subtitle="Welfare assistance and community support disbursements"
-          />
-
-          <div class="sub-stats">
-            <div class="mini-stat">
-              <span>Total Disbursed</span>
-              <b>{{ fmt(moduleBalances.social) }}</b>
-            </div>
-            <div class="mini-stat">
-              <span>Disbursements</span>
-              <b>{{ socialData.disbursements }}</b>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="table-wrap">
-              <table class="tbl">
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">Beneficiary</th>
-                    <th scope="col">Purpose</th>
-                    <th scope="col" class="num">Amount</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(grant, index) in socialData.records" :key="index">
-                    <td>{{ grant.date }}</td>
-                    <td>{{ grant.beneficiary }}</td>
-                    <td>{{ grant.purpose }}</td>
-                    <td class="num neg">{{ fmt(-grant.amount) }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <RouterView />
         </section>
 
         <!-- ARCHIVE -->
         <section v-if="activeTab === 'archive'" class="module">
-          <ModuleHead
-            :icon="icons.archive"
-            title="Archive"
-            subtitle="Penalties, settled loans and closed records"
-          />
-
-          <div class="sub-stats">
-            <div class="mini-stat">
-              <span>Total Penalties</span>
-              <b>{{ fmt(moduleBalances.penalties) }}</b>
-            </div>
-            <div class="mini-stat">
-              <span>Pending</span>
-              <b>{{ penaltiesData.pending }}</b>
-            </div>
-          </div>
-
-          <div class="panel">
-            <div class="table-wrap">
-              <table class="tbl">
-                <thead>
-                  <tr>
-                    <th scope="col">Member</th>
-                    <th scope="col">Reason</th>
-                    <th scope="col" class="num">Amount</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(penalty, index) in penaltiesData.records" :key="index">
-                    <td>{{ penalty.member }}</td>
-                    <td>{{ penalty.reason }}</td>
-                    <td class="num neg">{{ fmt(-penalty.amount) }}</td>
-                    <td>
-                      <span class="badge" :class="penalty.status">{{ penalty.status }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div class="panel settled-panel" v-if="settledLoans.length">
-            <div class="panel-head">
-              <span class="p-ic"><Landmark :size="16" aria-hidden="true" /></span>
-              <h3>Settled Loans</h3>
-            </div>
-
-            <div class="table-wrap">
-              <table class="tbl">
-                <thead>
-                  <tr>
-                    <th scope="col">Member</th>
-                    <th scope="col" class="num">Principal</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr v-for="(loan, index) in settledLoans" :key="'settled-' + index">
-                    <td>{{ loan.member }}</td>
-                    <td class="num">{{ fmt(loan.principal) }}</td>
-                    <td>
-                      <span class="badge" :class="loan.status">{{ loan.status }}</span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <RouterView />
         </section>
       </main>
     </div>
@@ -384,12 +219,17 @@ const NAV_ITEMS = [
   { key: 'dashboard', label: 'Dashboard', icon: markRaw(LayoutDashboard), to: '/dashboard' },
   { key: 'members', label: 'Members', icon: markRaw(Users), to: '/members' },
   { key: 'financial', label: 'Financial', icon: markRaw(WalletCards), to: '/financial' },
-  { key: 'reports', label: 'Reports', icon: markRaw(ChartNoAxesCombined) },
-  { key: 'grants', label: 'Grants', icon: markRaw(HandHeart) },
-  { key: 'archive', label: 'Archive', icon: markRaw(Archive) },
+  {
+    key: 'reports',
+    label: 'Reports',
+    icon: markRaw(ChartNoAxesCombined),
+    to: '/reports',
+  },
+  { key: 'grants', label: 'Grants', icon: markRaw(HandHeart), to: '/grants' },
+  { key: 'archive', label: 'Archive', icon: markRaw(Archive), to: '/archive' },
 ]
 
-const ADMIN_ONLY_KEYS = new Set(['members', 'financial'])
+const ADMIN_ONLY_KEYS = new Set(['members', 'financial', 'archive'])
 
 const STAT_ICONS = {
   savings: markRaw(PiggyBank),
@@ -500,7 +340,7 @@ export default {
           value: this.moduleBalances.loan,
           note: 'Total outstanding',
           trend: -1,
-          tone: 'blue',
+          tone: 'soft',
         },
         {
           icon: STAT_ICONS.dues,
@@ -508,13 +348,13 @@ export default {
           value: this.moduleBalances.dues,
           note: 'Combined collections',
           trend: 1,
-          tone: 'teal',
+          tone: 'mint',
         },
         {
           icon: STAT_ICONS.grants,
-          label: 'Grants',
+          label: 'Social Funds',
           value: this.moduleBalances.social,
-          note: 'Total disbursed',
+          note: 'Combined Social Funds balance',
           trend: 1,
           tone: 'gold',
         },
@@ -536,16 +376,16 @@ export default {
           value: this.moduleBalances.savings,
           tone: 'green',
         },
-        { icon: STAT_ICONS.loan, label: 'Loan', value: this.moduleBalances.loan, tone: 'blue' },
+        { icon: STAT_ICONS.loan, label: 'Loan', value: this.moduleBalances.loan, tone: 'soft' },
         {
           icon: STAT_ICONS.dues,
           label: 'Monthly Dues',
           value: this.moduleBalances.dues,
-          tone: 'teal',
+          tone: 'mint',
         },
         {
           icon: STAT_ICONS.grants,
-          label: 'Grants',
+          label: 'Social Funds',
           value: this.moduleBalances.social,
           tone: 'gold',
         },
@@ -556,9 +396,6 @@ export default {
           tone: 'red',
         },
       ]
-    },
-    settledLoans() {
-      return this.loanData.records.filter((loan) => loan.status === 'Settled')
     },
   },
   methods: {
@@ -578,6 +415,14 @@ export default {
       if (to && this.$route.path !== to) {
         this.$router.push(to)
       }
+    },
+    routeTab(path) {
+      if (path.startsWith('/members')) return 'members'
+      if (path.startsWith('/financial')) return 'financial'
+      if (path.startsWith('/reports')) return 'reports'
+      if (path.startsWith('/grants')) return 'grants'
+      if (path.startsWith('/archive')) return 'archive'
+      return 'dashboard'
     },
     logout() {
       clearSession()
@@ -667,15 +512,16 @@ export default {
         })
 
         grantRecords.forEach((record, index) => {
+          const socialType = String(record.type || 'Deposit')
           activities.push({
-            id: `grant-${index}-${record.date}`,
+            id: `social-${index}-${record.date}-${record.id || ''}`,
             date: String(record.date || ''),
             type: 'social',
-            typeLabel: 'Grant',
-            details: `${record.purpose} - ${name}`,
-            note: String(record.purpose || ''),
+            typeLabel: 'Social Funds',
+            details: `${socialType} - ${record.purpose} - ${name}`,
+            note: `${socialType}: ${record.purpose || ''}`,
             member: name,
-            amount: -Math.abs(this.toNumber(record.amount)),
+            amount: this.toNumber(record.amount),
           })
         })
 
@@ -740,8 +586,8 @@ export default {
           records: grantRecords.map((record) => ({
             date: String(record.date || ''),
             beneficiary: name,
-            purpose: String(record.purpose || ''),
-            amount: Math.abs(this.toNumber(record.amount)),
+            purpose: `${record.type || 'Deposit'} - ${record.purpose || ''}`,
+            amount: this.toNumber(record.amount),
           })),
         }
         this.penaltiesData = {
@@ -757,7 +603,7 @@ export default {
           savings: this.toNumber(data.savings),
           loan: loanBalance,
           dues: duesTotal,
-          social: this.toNumber(data.grantsReceived),
+          social: this.toNumber(data.socialFundsBalance ?? data.grantsReceived),
           penalties: penaltiesTotal,
         }
         this.membersData = {
@@ -808,7 +654,7 @@ export default {
               date: activity.date,
               beneficiary: activity.member,
               purpose: activity.note || activity.details,
-              amount: Math.abs(activity.amount),
+              amount: this.toNumber(activity.amount),
             })),
         }
         this.penaltiesData = {
@@ -840,6 +686,14 @@ export default {
         this.loadingData = false
       }
     },
+
+    handleFinanceUpdated() {
+      if (this.role === 'admin') {
+        this.loadAdminData()
+      } else {
+        this.loadUserData()
+      }
+    },
   },
   mounted() {
     const session = loadSession()
@@ -858,21 +712,18 @@ export default {
       this.loadUserData()
     }
 
-    if (this.$route && this.$route.path.startsWith('/members')) {
-      this.activeTab = 'members'
-    } else if (this.$route && this.$route.path.startsWith('/financial')) {
-      this.activeTab = 'financial'
+    if (this.$route) {
+      this.activeTab = this.routeTab(this.$route.path)
     }
+
+    window.addEventListener('sjbfwa:finance-updated', this.handleFinanceUpdated)
+  },
+  beforeUnmount() {
+    window.removeEventListener('sjbfwa:finance-updated', this.handleFinanceUpdated)
   },
   watch: {
     $route(to) {
-      if (to.path.startsWith('/members')) {
-        this.activeTab = 'members'
-      } else if (to.path.startsWith('/financial')) {
-        this.activeTab = 'financial'
-      } else {
-        this.activeTab = 'dashboard'
-      }
+      this.activeTab = this.routeTab(to.path)
       this.sidebarOpen = false
     },
   },
@@ -1096,8 +947,8 @@ export default {
 }
 
 .role-admin .mh-icon {
-  background: var(--color-accent-100);
-  color: var(--color-accent-700);
+  background: var(--color-primary-100);
+  color: var(--color-primary-700);
 }
 
 /* STAT CARDS */
@@ -1142,12 +993,12 @@ export default {
   color: var(--color-success-700);
 }
 
-.tone-blue .stat-ic {
-  background: var(--color-info-bg);
-  color: var(--color-info-700);
+.tone-soft .stat-ic {
+  background: var(--color-primary-50);
+  color: var(--color-primary-700);
 }
 
-.tone-teal .stat-ic {
+.tone-mint .stat-ic {
   background: #e4f6f4;
   color: #0f766e;
 }
@@ -1366,13 +1217,13 @@ export default {
 }
 
 .badge.dues {
-  background: var(--color-info-bg);
-  color: var(--color-info-700);
+  background: #e4f6f4;
+  color: #0f766e;
 }
 
 .badge.loan {
-  background: #e4f6f4;
-  color: #0f766e;
+  background: var(--color-primary-50);
+  color: var(--color-primary-800);
 }
 
 .badge.social {
@@ -1420,12 +1271,12 @@ export default {
   color: var(--color-success-700);
 }
 
-.balance-list .tone-blue .b-ic {
-  background: var(--color-info-bg);
-  color: var(--color-info-700);
+.balance-list .tone-soft .b-ic {
+  background: var(--color-primary-50);
+  color: var(--color-primary-700);
 }
 
-.balance-list .tone-teal .b-ic {
+.balance-list .tone-mint .b-ic {
   background: #e4f6f4;
   color: #0f766e;
 }
