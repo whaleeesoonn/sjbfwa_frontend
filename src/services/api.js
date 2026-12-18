@@ -4,7 +4,7 @@ import { loadSession, clearSession } from './session'
 // Read the API base URL from the frontend .env file (VITE_API_URL).
 // Fallback to http://localhost:8000 when not defined.
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000',
+  baseURL: import.meta.env.VITE_API_URL || 'https://sjbfwa-backend.onrender.com',
   headers: {
     'Content-type': 'application/json',
   },
