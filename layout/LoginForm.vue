@@ -37,6 +37,10 @@ import {
         </header>
 
         <form class="card-body" @submit.prevent="submit">
+          <p v-if="notice" class="alert alert-success form-notice" role="status" aria-live="polite">
+            {{ notice }}
+          </p>
+
           <div class="field">
             <label for="login-email">{{ isAdmin ? 'Username or email' : 'Member ID' }}</label>
             <div class="input-wrap">
@@ -128,6 +132,10 @@ export default {
       type: String,
       default: 'user',
       validator: (value) => ['user', 'admin'].includes(value),
+    },
+    notice: {
+      type: String,
+      default: '',
     },
   },
   emits: ['close', 'success'],
@@ -433,6 +441,10 @@ export default {
 
 .form-error {
   margin-top: 12px;
+}
+
+.form-notice {
+  margin-bottom: 16px;
 }
 
 .submit-btn {
