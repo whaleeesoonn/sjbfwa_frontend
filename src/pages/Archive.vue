@@ -18,6 +18,7 @@ import {
   ChevronDown,
   RefreshCw,
   ShieldAlert,
+  Trash2,
 } from 'lucide-vue-next'
 import api from '../services/api'
 import { loadSession } from '../services/session'
@@ -30,6 +31,8 @@ const loading = ref(false)
 const error = ref('')
 const success = ref('')
 const restoringId = ref('')
+const deletingId = ref('')
+const deleteTarget = ref(null)
 const selectedId = ref('')
 const detail = ref(null)
 const loadingDetail = ref(false)
@@ -130,7 +133,7 @@ async function viewDetail(member) {
 }
 
 async function restoreMember(member) {
-  if (!member) return
+  if (!member || deletingId.value) return
 
   const confirmed = window.confirm(
     `Restore ${member.fullname} (${member.MemberID})? Their account and complete financial history will return to the active system.`,
@@ -159,6 +162,56 @@ async function restoreMember(member) {
   }
 }
 
+function requestPermanentDelete(member) {
+  if (!member || deletingId.value || restoringId.value) return
+  deleteTarget.value = member
+}
+
+function cancelPermanentDelete() {
+  if (deletingId.value) return
+  deleteTarget.value = null
+}
+
+async function confirmPermanentDelete() {
+  const member = deleteTarget.value
+  if (!member || deletingId.value) return
+
+  clearMessages()
+  deletingId.value = member.MemberID
+
+  try {
+    const response = await api.delete(
+      `/admin/archive/${encodeURIComponent(member.MemberID)}/permanent`,
+    )
+    if (selectedId.value === member.MemberID) {
+      selectedId.value = ''
+      detail.value = null
+    }
+    deleteTarget.value = null
+    await loadArchived()
+    setFlash(
+      response?.data?.message ||
+        'Member and all associated records have been permanently deleted.',
+    )
+  } catch (requestError) {
+    deleteTarget.value = null
+    if (requestError?.response?.status === 401) return
+    const detailMessage = requestError?.response?.data?.detail
+    error.value =
+      typeof detailMessage === 'string'
+        ? detailMessage
+        : 'Unable to permanently delete the member. Please try again.'
+  } finally {
+    deletingId.value = ''
+  }
+}
+
+function handleKeydown(event) {
+  if (event.key === 'Escape' && deleteTarget.value) {
+    cancelPermanentDelete()
+  }
+}
+
 function totalRecords(profile) {
   if (!profile) return 0
   return (
@@ -173,12 +226,14 @@ function totalRecords(profile) {
 onMounted(async () => {
   if (!isAdmin) return
   await loadArchived()
+  window.addEventListener('keydown', handleKeydown)
   tickTimer = setInterval(() => {
     nowTick.value = Date.now()
   }, 60000)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', handleKeydown)
   if (tickTimer) clearInterval(tickTimer)
 })
 </script>
@@ -300,7 +355,7 @@ onBeforeUnmount(() => {
                   <button
                     type="button"
                     class="restore-btn"
-                    :disabled="restoringId === member.MemberID"
+                    :disabled="restoringId === member.MemberID || Boolean(deletingId)"
                     @click="restoreMember(member)"
                   >
                     <LoaderCircle
@@ -311,6 +366,21 @@ onBeforeUnmount(() => {
                     />
                     <RotateCcw v-else :size="13" aria-hidden="true" />
                     Restore
+                  </button>
+                  <button
+                    type="button"
+                    class="delete-btn"
+                    :disabled="Boolean(deletingId) || Boolean(restoringId)"
+                    @click="requestPermanentDelete(member)"
+                  >
+                    <LoaderCircle
+                      v-if="deletingId === member.MemberID"
+                      :size="13"
+                      class="spin"
+                      aria-hidden="true"
+                    />
+                    <Trash2 v-else :size="13" aria-hidden="true" />
+                    {{ deletingId === member.MemberID ? 'Deleting…' : 'Delete Permanently' }}
                   </button>
                 </td>
               </tr>
@@ -509,6 +579,74 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </template>
+
+    <div
+      v-if="deleteTarget"
+      class="confirm-overlay"
+      role="presentation"
+      @click.self="cancelPermanentDelete"
+    >
+      <div
+        class="confirm-card"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="permanent-delete-title"
+      >
+        <div class="confirm-ic" aria-hidden="true">
+          <Trash2 :size="26" :stroke-width="1.9" />
+        </div>
+
+        <h3 id="permanent-delete-title">Delete Permanently</h3>
+        <p class="confirm-question">
+          Are you sure you want to permanently delete this member?
+        </p>
+
+        <div class="confirm-member">
+          <b>{{ deleteTarget.fullname }}</b>
+          <span>{{ deleteTarget.MemberID }}</span>
+        </div>
+
+        <div class="confirm-warning">
+          <p>Important:</p>
+          <ul>
+            <li>The member's archived profile will be permanently deleted.</li>
+            <li>All associated financial transaction records will be deleted.</li>
+            <li>
+              Savings, Loans, Monthly Dues, Social Funds, and Penalties records will be
+              permanently removed.
+            </li>
+            <li>This action cannot be undone.</li>
+            <li>The member will no longer be recoverable from the Archive Page.</li>
+          </ul>
+        </div>
+
+        <div class="confirm-actions">
+          <button
+            type="button"
+            class="cancel-btn"
+            :disabled="Boolean(deletingId)"
+            @click="cancelPermanentDelete"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            class="confirm-delete-btn"
+            :disabled="Boolean(deletingId)"
+            @click="confirmPermanentDelete"
+          >
+            <LoaderCircle
+              v-if="deletingId"
+              :size="14"
+              class="spin"
+              aria-hidden="true"
+            />
+            <Trash2 v-else :size="14" aria-hidden="true" />
+            {{ deletingId ? 'Deleting…' : 'Delete Permanently' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -769,7 +907,8 @@ onBeforeUnmount(() => {
 }
 
 .view-btn,
-.restore-btn {
+.restore-btn,
+.delete-btn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -808,6 +947,168 @@ onBeforeUnmount(() => {
 
 .restore-btn:disabled {
   opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.delete-btn {
+  background: var(--color-danger-bg);
+  color: var(--color-danger-700);
+}
+
+.delete-btn:hover:not(:disabled) {
+  background: #fbd9d5;
+}
+
+.delete-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.confirm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(8, 37, 23, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.confirm-card {
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 26px 24px 22px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+  text-align: left;
+}
+
+.confirm-ic {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 54px;
+  height: 54px;
+  margin-bottom: 14px;
+  background: var(--color-danger-bg);
+  border-radius: 50%;
+  color: var(--color-danger-700);
+}
+
+.confirm-card h3 {
+  color: var(--color-primary-900);
+  font-size: 18px;
+  letter-spacing: -0.01em;
+}
+
+.confirm-question {
+  margin-top: 6px;
+  color: var(--color-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.confirm-member {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 12px;
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+}
+
+.confirm-member b {
+  color: var(--color-primary-900);
+}
+
+.confirm-member span {
+  color: var(--color-text-muted);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.confirm-warning {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--color-danger-bg);
+  border: 1px solid #f3c7c2;
+  border-radius: var(--radius-sm);
+}
+
+.confirm-warning p {
+  color: var(--color-danger-700);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.confirm-warning ul {
+  margin: 7px 0 0 18px;
+  padding: 0;
+  color: #7a241c;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.confirm-warning li + li {
+  margin-top: 4px;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+
+.cancel-btn,
+.confirm-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 42px;
+  padding: 10px 16px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cancel-btn {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  color: var(--color-text);
+}
+
+.cancel-btn:hover:not(:disabled) {
+  background: var(--color-surface-subtle);
+}
+
+.confirm-delete-btn {
+  background: var(--color-danger-700);
+  border: 1px solid var(--color-danger-700);
+  color: #fff;
+}
+
+.confirm-delete-btn:hover:not(:disabled) {
+  background: #961d13;
+  border-color: #961d13;
+}
+
+.cancel-btn:disabled,
+.confirm-delete-btn:disabled {
+  opacity: 0.62;
   cursor: not-allowed;
 }
 
