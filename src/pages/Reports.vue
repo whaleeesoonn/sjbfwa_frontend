@@ -11,10 +11,12 @@ import {
   ReceiptText,
   TriangleAlert,
   ChevronDown,
+  FileDown,
 } from 'lucide-vue-next'
 import api from '../services/api'
 import { loadSession } from '../services/session'
 import TransactionChart from '../components/TransactionChart.vue'
+import NotificationPopup from '../components/NotificationPopup.vue'
 
 const session = loadSession() || {}
 const isAdmin = session.role === 'admin'
@@ -26,6 +28,8 @@ const profile = ref(null)
 const loadingMembers = ref(false)
 const loadingProfile = ref(false)
 const error = ref('')
+const downloading = ref('')
+const notify = ref({ open: false, tone: 'info', title: '', message: '' })
 
 const selectedMember = computed(() => {
   if (!isAdmin) {
@@ -111,6 +115,132 @@ function onMemberChange() {
   loadProfile()
 }
 
+function showNotification(tone, title, message) {
+  notify.value = { open: true, tone, title, message }
+}
+
+function closeNotification() {
+  notify.value.open = false
+}
+
+function fallbackFilename(kind) {
+  const stamp = new Date().toISOString().slice(0, 10)
+  if (kind === 'admin') {
+    return `SJBFWA_All_Financial_Transactions_${stamp}.docx`
+  }
+  const safeId = (ownMemberId || 'Member').replace(/[^A-Za-z0-9_-]+/g, '_')
+  return `SJBFWA_Financial_Transactions_${safeId}_${stamp}.docx`
+}
+
+function filenameFromDisposition(header, fallback) {
+  if (!header) return fallback
+  const utf8Match = header.match(/filename\*=UTF-8''([^;]+)/i)
+  if (utf8Match) {
+    try {
+      return decodeURIComponent(utf8Match[1].trim().replace(/^"|"$/g, ''))
+    } catch {
+      return fallback
+    }
+  }
+  const plainMatch = header.match(/filename="?([^";]+)"?/i)
+  return plainMatch ? plainMatch[1].trim() : fallback
+}
+
+async function extractErrorDetail(requestError, fallback) {
+  const data = requestError?.response?.data
+  if (data instanceof Blob) {
+    try {
+      const parsed = JSON.parse(await data.text())
+      if (typeof parsed?.detail === 'string' && parsed.detail.trim()) {
+        return parsed.detail
+      }
+    } catch {
+      return fallback
+    }
+    return fallback
+  }
+  if (typeof data?.detail === 'string' && data.detail.trim()) {
+    return data.detail
+  }
+  return fallback
+}
+
+async function downloadReport(kind) {
+  if (downloading.value) return
+
+  if (kind === 'member' && !ownMemberId) {
+    showNotification(
+      'error',
+      'Download Failed',
+      'Unable to find the Member ID for this session. Please sign in again.',
+    )
+    return
+  }
+
+  const endpoint =
+    kind === 'admin'
+      ? '/reports/admin/financial-transactions/download'
+      : '/reports/member/financial-transactions/download'
+
+  downloading.value = kind
+  try {
+    const response = await api.get(endpoint, { responseType: 'blob' })
+    const blob =
+      response.data instanceof Blob
+        ? response.data
+        : new Blob([response.data], {
+            type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          })
+    const dispositionHeader =
+      response.headers?.['content-disposition'] ||
+      (typeof response.headers?.get === 'function'
+        ? response.headers.get('content-disposition')
+        : '')
+    const filename = filenameFromDisposition(
+      dispositionHeader,
+      fallbackFilename(kind),
+    )
+
+    const url = window.URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    window.setTimeout(() => window.URL.revokeObjectURL(url), 1000)
+
+    showNotification(
+      'success',
+      'Download Complete',
+      kind === 'admin'
+        ? 'All financial reports have been downloaded successfully.'
+        : 'Your personal financial report has been downloaded successfully.',
+    )
+  } catch (requestError) {
+    if (requestError?.response?.status === 401) return
+
+    const status = requestError?.response?.status
+    let message =
+      kind === 'admin'
+        ? 'Unable to generate the financial reports. Please try again.'
+        : 'Unable to generate your financial report. Please try again.'
+
+    if (status === 403) {
+      message =
+        kind === 'admin'
+          ? 'Administrator access is required to download all financial reports.'
+          : 'You are only allowed to download your own financial report.'
+    } else {
+      message = await extractErrorDetail(requestError, message)
+    }
+
+    showNotification('error', 'Download Failed', message)
+  } finally {
+    downloading.value = ''
+  }
+}
+
 onMounted(async () => {
   if (isAdmin) {
     await loadMembers()
@@ -159,6 +289,22 @@ onMounted(async () => {
         Refresh
       </button>
 
+      <button
+        type="button"
+        class="refresh-btn download-btn"
+        :disabled="Boolean(downloading)"
+        @click="downloadReport('admin')"
+      >
+        <LoaderCircle
+          v-if="downloading === 'admin'"
+          :size="15"
+          class="spin"
+          aria-hidden="true"
+        />
+        <FileDown v-else :size="15" aria-hidden="true" />
+        {{ downloading === 'admin' ? 'Generating Report…' : 'Download All Financial Reports' }}
+      </button>
+
       <div v-if="loadingMembers" class="filter-note">
         <LoaderCircle :size="14" class="spin" aria-hidden="true" />
         Loading members…
@@ -171,17 +317,33 @@ onMounted(async () => {
         <b>{{ selectedMember.name || 'Member' }}</b>
         <span>Member ID: {{ selectedMember.id }}</span>
       </div>
-      <button
-        v-if="!isAdmin"
-        type="button"
-        class="refresh-btn"
-        :disabled="loadingProfile"
-        @click="loadProfile"
-      >
-        <LoaderCircle v-if="loadingProfile" :size="15" class="spin" aria-hidden="true" />
-        <RefreshCw v-else :size="15" aria-hidden="true" />
-        Refresh
-      </button>
+      <div v-if="!isAdmin" class="banner-actions">
+        <button
+          type="button"
+          class="refresh-btn download-btn"
+          :disabled="Boolean(downloading)"
+          @click="downloadReport('member')"
+        >
+          <LoaderCircle
+            v-if="downloading === 'member'"
+            :size="15"
+            class="spin"
+            aria-hidden="true"
+          />
+          <FileDown v-else :size="15" aria-hidden="true" />
+          {{ downloading === 'member' ? 'Generating Report…' : 'Download My Financial Report' }}
+        </button>
+        <button
+          type="button"
+          class="refresh-btn"
+          :disabled="loadingProfile"
+          @click="loadProfile"
+        >
+          <LoaderCircle v-if="loadingProfile" :size="15" class="spin" aria-hidden="true" />
+          <RefreshCw v-else :size="15" aria-hidden="true" />
+          Refresh
+        </button>
+      </div>
     </div>
 
     <div v-if="error" class="alert alert-error data-alert" role="alert">
@@ -246,6 +408,14 @@ onMounted(async () => {
       <p>No member selected</p>
       <span>Choose a member to view their savings and loan transaction charts.</span>
     </div>
+
+    <NotificationPopup
+      :open="notify.open"
+      :tone="notify.tone"
+      :title="notify.title"
+      :message="notify.message"
+      @close="closeNotification"
+    />
   </div>
 </template>
 
@@ -385,6 +555,17 @@ onMounted(async () => {
   cursor: not-allowed;
 }
 
+.download-btn {
+  background: var(--color-surface);
+  border-color: var(--color-primary-700);
+  color: var(--color-primary-800);
+}
+
+.download-btn:hover:not(:disabled) {
+  background: var(--color-primary-50);
+  border-color: var(--color-primary-700);
+}
+
 .filter-note {
   display: inline-flex;
   align-items: center;
@@ -435,14 +616,33 @@ onMounted(async () => {
   font-size: 12px;
 }
 
-.member-banner .refresh-btn {
+.banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
   margin-left: auto;
+}
+
+.member-banner .refresh-btn {
   background: rgba(255, 255, 255, 0.12);
   border-color: rgba(255, 255, 255, 0.16);
 }
 
 .member-banner .refresh-btn:hover:not(:disabled) {
   background: rgba(255, 255, 255, 0.2);
+}
+
+.member-banner .download-btn {
+  background: #fff;
+  border-color: #fff;
+  color: var(--color-primary-800);
+}
+
+.member-banner .download-btn:hover:not(:disabled) {
+  background: var(--color-primary-50);
+  border-color: var(--color-primary-50);
+  color: var(--color-primary-900);
 }
 
 .data-alert {
@@ -585,6 +785,13 @@ onMounted(async () => {
 
   .member-banner {
     flex-wrap: wrap;
+  }
+
+  .member-banner .banner-actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    margin-left: 0;
   }
 
   .member-banner .refresh-btn {
