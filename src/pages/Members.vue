@@ -16,6 +16,7 @@ import {
   CircleCheck,
   LoaderCircle,
 } from 'lucide-vue-next'
+import PaginationBar from '../components/PaginationBar.vue'
 </script>
 
 <template>
@@ -154,7 +155,7 @@ import {
       <div class="list-head">
         <h3>
           All Members
-          <span class="count-chip">{{ filteredMembers.length }}</span>
+          <span class="count-chip">{{ memberTotal }}</span>
         </h3>
 
         <div class="search-wrap">
@@ -166,6 +167,8 @@ import {
             maxlength="120"
             placeholder="Search by name or ID number…"
             aria-label="Search members"
+            @input="queueMemberSearch"
+            @keyup.enter="runMemberSearchNow"
           />
         </div>
       </div>
@@ -180,7 +183,7 @@ import {
         Loading members…
       </div>
 
-      <div v-else-if="filteredMembers.length" class="table-wrap">
+      <div v-else-if="members.length" class="table-wrap">
         <table class="tbl">
           <thead>
             <tr>
@@ -192,7 +195,7 @@ import {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="member in filteredMembers" :key="member.idNumber">
+            <tr v-for="member in members" :key="member.idNumber">
               <td class="mono">{{ member.idNumber }}</td>
               <td>
                 <div class="member-cell">
@@ -225,26 +228,45 @@ import {
 
       <div class="empty-state" v-else-if="!loadingMembers">
         <SearchX :size="34" :stroke-width="1.6" aria-hidden="true" />
-        <p v-if="search">No members match "{{ search }}".</p>
+        <p v-if="search.trim()">No members match "{{ search.trim() }}".</p>
         <p v-else>No members yet. Add the first one above.</p>
       </div>
+
+      <PaginationBar
+        :page="memberPage"
+        :limit="memberLimit"
+        :total="memberTotal"
+        :total-pages="memberTotalPages"
+        :disabled="loadingMembers"
+        item-label="members"
+        @update:page="changeMemberPage"
+        @update:limit="changeMemberLimit"
+      />
     </div>
   </div>
 </template>
 
 <script>
 import api from '../services/api'
+import { createIdempotencyKey } from '../services/idempotency'
 
 export default {
   name: 'Members',
   data() {
     return {
       members: [],
+      memberTotal: 0,
+      memberPage: 1,
+      memberLimit: 10,
+      memberTotalPages: 1,
+      membersRequestId: 0,
       search: '',
+      searchTimer: null,
       showPassword: false,
       saving: false,
       loadingMembers: false,
       removingId: '',
+      pendingMemberSubmission: null,
       formError: '',
       formSuccess: '',
       listError: '',
@@ -260,16 +282,10 @@ export default {
   mounted() {
     this.loadMembers()
   },
-  computed: {
-    filteredMembers() {
-      const query = this.search.trim().toLowerCase()
-      if (!query) return this.members
-      return this.members.filter(
-        (member) =>
-          member.name.toLowerCase().includes(query) ||
-          member.idNumber.toLowerCase().includes(query),
-      )
-    },
+  beforeUnmount() {
+    if (this.searchTimer) {
+      clearTimeout(this.searchTimer)
+    }
   },
   methods: {
     initials(name) {
@@ -291,26 +307,95 @@ export default {
       })
     },
     async loadMembers() {
+      const requestId = ++this.membersRequestId
       this.loadingMembers = true
       this.listError = ''
 
       try {
-        const response = await api.get('/member/')
-        const members = Array.isArray(response.data) ? response.data : []
+        const response = await api.get('/member/', {
+          params: {
+            page: this.memberPage,
+            limit: this.memberLimit,
+            search: this.search.trim(),
+          },
+        })
 
-        this.members = members.map((member) => ({
+        if (requestId !== this.membersRequestId) return
+
+        const data = response.data
+        let rows = []
+
+        if (Array.isArray(data)) {
+          rows = data
+          this.memberTotal = rows.length
+          this.memberTotalPages = 1
+        } else {
+          rows = Array.isArray(data?.items) ? data.items : []
+          const total = Number(data?.total) || 0
+          const totalPages = Math.max(1, Number(data?.total_pages) || 1)
+
+          if (this.memberPage > totalPages) {
+            this.memberPage = totalPages
+            await this.loadMembers()
+            return
+          }
+
+          this.memberTotal = total
+          this.memberTotalPages = totalPages
+        }
+
+        this.members = rows.map((member) => ({
           idNumber: String(member?.MemberID ?? ''),
           name: String(member?.fullname ?? ''),
           dateJoined: member?.date_joined ?? '',
         }))
       } catch {
+        if (requestId !== this.membersRequestId) return
         this.members = []
+        this.memberTotal = 0
+        this.memberTotalPages = 1
         this.listError = 'Unable to load members. Please check your connection and try again.'
       } finally {
-        this.loadingMembers = false
+        if (requestId === this.membersRequestId) {
+          this.loadingMembers = false
+        }
       }
     },
+    queueMemberSearch() {
+      this.memberPage = 1
+
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer)
+      }
+
+      this.searchTimer = setTimeout(() => {
+        this.searchTimer = null
+        this.loadMembers()
+      }, 300)
+    },
+    runMemberSearchNow() {
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer)
+        this.searchTimer = null
+      }
+
+      this.memberPage = 1
+      this.loadMembers()
+    },
+    changeMemberPage(page) {
+      if (page === this.memberPage) return
+      this.memberPage = page
+      this.loadMembers()
+    },
+    changeMemberLimit(limit) {
+      if (limit === this.memberLimit) return
+      this.memberLimit = limit
+      this.memberPage = 1
+      this.loadMembers()
+    },
     async addMember() {
+      if (this.saving) return
+
       this.formError = ''
       this.formSuccess = ''
 
@@ -336,15 +421,33 @@ export default {
         return
       }
 
+      const payload = {
+        MemberID: idNumber.toUpperCase(),
+        fullname: name,
+        date_joined: dateJoined,
+        password,
+      }
+      const signature = JSON.stringify(payload)
+
+      if (
+        !this.pendingMemberSubmission ||
+        this.pendingMemberSubmission.signature !== signature
+      ) {
+        this.pendingMemberSubmission = {
+          key: createIdempotencyKey(),
+          signature,
+        }
+      }
+
+      const idempotencyKey = this.pendingMemberSubmission.key
       this.saving = true
 
       try {
-        const response = await api.post('/member/', {
-          MemberID: idNumber.toUpperCase(),
-          fullname: name,
-          date_joined: dateJoined,
-          password,
+        const response = await api.post('/member/', payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
         })
+
+        this.pendingMemberSubmission = null
 
         const created = response.data || {}
         this.formSuccess = `${created.fullname || name} was added successfully.${
@@ -369,12 +472,20 @@ export default {
         const detail = error?.response?.data?.detail
         this.formError =
           typeof detail === 'string' ? detail : 'Failed to add member. Please try again.'
+
+        if (
+          error?.response?.status === 409 &&
+          typeof detail === 'string' &&
+          detail.toLowerCase().includes('different request payload')
+        ) {
+          this.pendingMemberSubmission = null
+        }
       } finally {
         this.saving = false
       }
     },
     async removeMember(memberId) {
-      if (!memberId) return
+      if (!memberId || this.removingId) return
 
       if (
         !window.confirm(

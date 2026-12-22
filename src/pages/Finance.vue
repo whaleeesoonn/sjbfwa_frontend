@@ -518,7 +518,7 @@
       <div class="records-head">
         <div>
           <h3>Transaction Records</h3>
-          <p>Search all active member transactions, then edit any entry safely.</p>
+          <p>Search and filter all active member transactions, then edit any entry safely.</p>
         </div>
 
         <span class="records-count"
@@ -526,40 +526,59 @@
         >
       </div>
 
-      <div class="records-search">
-        <Search :size="16" aria-hidden="true" />
+      <div class="records-controls">
+        <div class="records-filter">
+          <label for="record-category">Category</label>
+          <select
+            id="record-category"
+            v-model="recordCategory"
+            class="records-category"
+            aria-label="Filter transactions by category"
+            @change="onRecordCategoryChange"
+          >
+            <option value="">All Categories</option>
+            <option v-for="p in categories" :key="'filter-' + p.key" :value="p.key">
+              {{ p.label }}
+            </option>
+          </select>
+        </div>
 
-        <input
-          v-model.trim="recordQuery"
-          type="text"
-          placeholder="Search by member name or Member ID..."
-          aria-label="Search transactions by member name or Member ID"
-          maxlength="100"
-          autocomplete="off"
-          spellcheck="false"
-          @input="queueRecordSearch"
-          @keyup.enter="loadTransactions"
-        />
+        <div class="records-search">
+          <Search :size="16" aria-hidden="true" />
 
-        <button
-          v-if="recordQuery"
-          type="button"
-          class="records-clear"
-          aria-label="Clear transaction search"
-          @click="clearRecordSearch"
-        >
-          <X :size="15" aria-hidden="true" />
-        </button>
+          <input
+            v-model.trim="recordQuery"
+            type="text"
+            placeholder="Search by member name or Member ID..."
+            aria-label="Search transactions by member name or Member ID"
+            maxlength="100"
+            autocomplete="off"
+            spellcheck="false"
+            @input="queueRecordSearch"
+            @keyup.enter="runRecordSearchNow"
+          />
 
-        <button
-          type="button"
-          class="records-refresh"
-          aria-label="Refresh transactions"
-          title="Refresh transactions"
-          @click="loadTransactions"
-        >
-          <RefreshCw :size="15" aria-hidden="true" />
-        </button>
+          <button
+            v-if="recordQuery"
+            type="button"
+            class="records-clear"
+            aria-label="Clear transaction search"
+            @click="clearRecordSearch"
+          >
+            <X :size="15" aria-hidden="true" />
+          </button>
+
+          <button
+            type="button"
+            class="records-refresh"
+            aria-label="Refresh transactions"
+            title="Refresh transactions"
+            :disabled="loadingTransactions"
+            @click="refreshTransactions"
+          >
+            <RefreshCw :size="15" aria-hidden="true" />
+          </button>
+        </div>
       </div>
 
       <div v-if="loadingTransactions" class="records-state">
@@ -574,7 +593,10 @@
 
       <div v-else-if="!recordTransactions.length" class="records-state">
         <ReceiptText :size="22" aria-hidden="true" />
-        No matching transactions found. Try another member name or Member ID.
+        <template v-if="recordQuery.trim() || recordCategory">
+          No matching transactions found. Try another member name, Member ID, or category.
+        </template>
+        <template v-else> No transactions recorded yet. </template>
       </div>
 
       <div v-else class="table-wrap records-table">
@@ -632,6 +654,18 @@
           </tbody>
         </table>
       </div>
+
+      <PaginationBar
+        v-if="!transactionsError"
+        :page="recordPage"
+        :limit="recordLimit"
+        :total="recordTotal"
+        :total-pages="recordTotalPages"
+        :disabled="loadingTransactions"
+        item-label="transactions"
+        @update:page="changeRecordPage"
+        @update:limit="changeRecordLimit"
+      />
     </section>
   </div>
 </template>
@@ -642,6 +676,8 @@ import { h, markRaw } from 'vue'
 import api from '../services/api'
 import NotificationPopup from '../components/NotificationPopup.vue'
 import EditTransactionModal from '../components/EditTransactionModal.vue'
+import PaginationBar from '../components/PaginationBar.vue'
+import { createIdempotencyKey } from '../services/idempotency'
 
 import {
   WalletCards,
@@ -833,6 +869,7 @@ export default {
     ModuleHead,
     NotificationPopup,
     EditTransactionModal,
+    PaginationBar,
     Search,
     UserSearch,
     X,
@@ -876,6 +913,7 @@ export default {
       submitting: false,
       submitError: '',
       justSubmitted: false,
+      pendingSubmission: null,
 
       /* NOTIFICATION POPUP */
       notify: {
@@ -885,11 +923,17 @@ export default {
         message: '',
       },
 
-      /* TRANSACTION SEARCH */
+      /* TRANSACTION SEARCH + PAGINATION */
       recordQuery: '',
       recordTransactions: [],
+      recordTotal: 0,
+      recordPage: 1,
+      recordLimit: 10,
+      recordTotalPages: 1,
+      recordCategory: '',
       loadingTransactions: false,
       transactionsError: '',
+      transactionsRequestId: 0,
       searchTimer: null,
 
       /* EDIT MODAL */
@@ -938,7 +982,7 @@ export default {
     },
 
     recordCount() {
-      return this.recordTransactions.length
+      return this.recordTotal
     },
   },
 
@@ -1018,21 +1062,46 @@ export default {
     },
 
     async loadTransactions() {
+      const requestId = ++this.transactionsRequestId
+
       this.loadingTransactions = true
       this.transactionsError = ''
 
       try {
-        const response = await api.get('/finance/search', {
-          params: {
-            q: this.recordQuery.trim(),
-          },
-        })
+        const params = {
+          page: this.recordPage,
+          limit: this.recordLimit,
+          search: this.recordQuery.trim(),
+        }
 
-        this.recordTransactions = Array.isArray(response.data?.transactions)
-          ? response.data.transactions
-          : []
+        if (this.recordCategory) {
+          params.category = this.recordCategory
+        }
+
+        const response = await api.get('/finance/transactions', { params })
+
+        if (requestId !== this.transactionsRequestId) return
+
+        const data = response.data || {}
+        const items = Array.isArray(data.items) ? data.items : []
+        const total = Number(data.total) || 0
+        const totalPages = Math.max(1, Number(data.total_pages) || 1)
+
+        if (this.recordPage > totalPages) {
+          this.recordPage = totalPages
+          await this.loadTransactions()
+          return
+        }
+
+        this.recordTransactions = items
+        this.recordTotal = total
+        this.recordTotalPages = totalPages
       } catch (error) {
+        if (requestId !== this.transactionsRequestId) return
+
         this.recordTransactions = []
+        this.recordTotal = 0
+        this.recordTotalPages = 1
 
         if (error.response?.status === 403) {
           this.transactionsError = 'Only admins can search all financial transactions.'
@@ -1040,27 +1109,68 @@ export default {
           this.transactionsError = 'Unable to load transactions. Please try again.'
         }
       } finally {
-        this.loadingTransactions = false
+        if (requestId === this.transactionsRequestId) {
+          this.loadingTransactions = false
+        }
       }
     },
 
     queueRecordSearch() {
+      this.recordPage = 1
+
       if (this.searchTimer) {
         clearTimeout(this.searchTimer)
       }
 
       this.searchTimer = setTimeout(() => {
+        this.searchTimer = null
         this.loadTransactions()
       }, 300)
     },
 
+    runRecordSearchNow() {
+      if (this.searchTimer) {
+        clearTimeout(this.searchTimer)
+        this.searchTimer = null
+      }
+
+      this.recordPage = 1
+      this.loadTransactions()
+    },
+
     clearRecordSearch() {
       this.recordQuery = ''
+      this.recordPage = 1
 
       if (this.searchTimer) {
         clearTimeout(this.searchTimer)
+        this.searchTimer = null
       }
 
+      this.loadTransactions()
+    },
+
+    refreshTransactions() {
+      this.loadTransactions()
+    },
+
+    onRecordCategoryChange() {
+      this.recordPage = 1
+      this.loadTransactions()
+    },
+
+    changeRecordPage(page) {
+      if (page === this.recordPage) return
+
+      this.recordPage = page
+      this.loadTransactions()
+    },
+
+    changeRecordLimit(limit) {
+      if (limit === this.recordLimit) return
+
+      this.recordLimit = limit
+      this.recordPage = 1
       this.loadTransactions()
     },
 
@@ -1298,6 +1408,8 @@ export default {
 
       this.notify.open = false
 
+      this.pendingSubmission = null
+
       this.forms = freshForms()
     },
 
@@ -1366,7 +1478,7 @@ export default {
     ------------------------------------------------------- */
 
     async submitEntry() {
-      if (!this.activeMember) {
+      if (this.submitting || !this.activeMember) {
         return
       }
 
@@ -1374,14 +1486,11 @@ export default {
       this.justSubmitted = false
 
       const memberId = this.activeMember.id
-
       const category = this.activeCategory
-
       const form = this.forms[category]
 
       if (form.amount === null || form.amount === undefined || Number(form.amount) <= 0) {
         this.submitError = 'Please enter an amount greater than zero.'
-
         return
       }
 
@@ -1391,9 +1500,7 @@ export default {
         if (inCents(form.amount) > inCents(this.activeMember.savings)) {
           this.submitError =
             'Insufficient Balance! Your available savings balance is not enough to complete this withdrawal.'
-
           this.showNotification('error', 'Insufficient Balance', this.submitError)
-
           return
         }
       }
@@ -1402,125 +1509,85 @@ export default {
         if (inCents(form.amount) > inCents(this.activeMember.socialFundsBalance)) {
           this.submitError =
             "Insufficient Balance! The member's available Social Funds balance is not enough to complete this withdrawal."
-
           this.showNotification('error', 'Insufficient Balance', this.submitError)
-
           return
         }
       }
 
+      let endpoint = ''
+      let payload = null
+
+      if (category === 'savings') {
+        endpoint = `/finance/${encodeURIComponent(memberId)}/savings`
+        payload = {
+          type: form.type,
+          amount: Number(form.amount),
+          date: form.date,
+        }
+      } else if (category === 'loan') {
+        endpoint = `/finance/${encodeURIComponent(memberId)}/loan`
+        payload = {
+          type: form.type,
+          amount: Number(form.amount),
+          date: form.date,
+        }
+      } else if (category === 'dues') {
+        endpoint = `/finance/${encodeURIComponent(memberId)}/dues`
+        payload = {
+          month: form.month,
+          amount: Number(form.amount),
+          date: form.date,
+        }
+      } else if (category === 'social') {
+        endpoint = `/finance/${encodeURIComponent(memberId)}/grants`
+        payload = {
+          type: form.type,
+          purpose: form.purpose.trim() || null,
+          amount: Number(form.amount),
+          date: form.date,
+        }
+      } else if (category === 'penalties') {
+        endpoint = `/finance/${encodeURIComponent(memberId)}/penalties`
+        payload = {
+          reason: form.reason.trim(),
+          amount: Number(form.amount),
+          status: form.status,
+          date: form.date,
+        }
+      }
+
+      if (!endpoint || !payload) {
+        return
+      }
+
+      const signature = JSON.stringify({ memberId, category, endpoint, payload })
+
+      if (!this.pendingSubmission || this.pendingSubmission.signature !== signature) {
+        this.pendingSubmission = {
+          key: createIdempotencyKey(),
+          signature,
+        }
+      }
+
+      const idempotencyKey = this.pendingSubmission.key
       this.submitting = true
 
       try {
-        let response
+        const response = await api.post(endpoint, payload, {
+          headers: { 'Idempotency-Key': idempotencyKey },
+        })
 
-        /* =================================================
-           SAVINGS
-           
-           POST /finance/SJB-001/savings
-        ================================================= */
-
-        if (category === 'savings') {
-          const payload = {
-            type: form.type,
-            amount: Number(form.amount),
-            date: form.date,
-          }
-
-          response = await api.post(`/finance/${encodeURIComponent(memberId)}/savings`, payload)
-        }
-
-        /* =================================================
-           LOAN
-           
-           POST /finance/SJB-001/loan
-        ================================================= */
-        else if (category === 'loan') {
-          const payload = {
-            type: form.type,
-            amount: Number(form.amount),
-            date: form.date,
-          }
-
-          response = await api.post(`/finance/${encodeURIComponent(memberId)}/loan`, payload)
-        }
-
-        /* =================================================
-           MONTHLY DUES
-           
-           POST /finance/SJB-001/dues
-        ================================================= */
-        else if (category === 'dues') {
-          const payload = {
-            month: form.month,
-            amount: Number(form.amount),
-            date: form.date,
-          }
-
-          response = await api.post(`/finance/${encodeURIComponent(memberId)}/dues`, payload)
-        }
-
-        /* =================================================
-           SOCIAL FUNDS
-           
-           POST /finance/SJB-001/grants
-        ================================================= */
-        else if (category === 'social') {
-          const payload = {
-            type: form.type,
-
-            purpose: form.purpose.trim() || null,
-
-            amount: Number(form.amount),
-
-            date: form.date,
-          }
-
-          response = await api.post(`/finance/${encodeURIComponent(memberId)}/grants`, payload)
-        }
-
-        /* =================================================
-           PENALTIES
-           
-           POST /finance/SJB-001/penalties
-        ================================================= */
-        else if (category === 'penalties') {
-          const payload = {
-            reason: form.reason.trim(),
-
-            amount: Number(form.amount),
-
-            status: form.status,
-
-            date: form.date,
-          }
-
-          response = await api.post(`/finance/${encodeURIComponent(memberId)}/penalties`, payload)
-        }
-
-        /* =================================================
-           UPDATE MEMBER WITH RESPONSE FROM FASTAPI
-           
-           Your router returns MemberFinanceProfile after
-           every successful POST.
-        ================================================= */
+        this.pendingSubmission = null
 
         if (response?.data) {
           this.activeMember = this.memberFromApi(response.data)
         }
 
-        /* =================================================
-           SUCCESS
-        ================================================= */
-
         this.historyCategory = category
-
         this.forms[category] = freshForms()[category]
-
         this.justSubmitted = true
 
         await this.loadTransactions()
-
         this.dispatchFinanceUpdate()
 
         this.showNotification(
@@ -1544,6 +1611,22 @@ export default {
           this.showNotification('error', 'Transaction Failed', this.submitError)
         } else if (error.response?.status === 404) {
           this.submitError = 'Member not found. Please search for the Member ID again.'
+        } else if (error.response?.status === 409) {
+          const detail = error.response?.data?.detail
+
+          this.submitError =
+            typeof detail === 'string'
+              ? detail
+              : 'A duplicate request is already being processed. Please wait and try again.'
+
+          this.showNotification('error', 'Request Not Processed', this.submitError)
+
+          if (
+            typeof detail === 'string' &&
+            detail.toLowerCase().includes('different request payload')
+          ) {
+            this.pendingSubmission = null
+          }
         } else if (error.response?.status === 422) {
           const detail = error.response?.data?.detail
 
@@ -2134,6 +2217,50 @@ export default {
   font-weight: 700;
 }
 
+.records-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.records-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 170px;
+}
+
+.records-filter label {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.records-category {
+  height: 43px;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+  outline: none;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
+}
+
+.records-category:focus {
+  border-color: var(--green-700);
+  box-shadow: 0 0 0 3px rgba(14, 61, 36, 0.08);
+}
+
 .records-search {
   display: flex;
   align-items: center;
@@ -2147,6 +2274,17 @@ export default {
   transition:
     border-color 0.15s,
     box-shadow 0.15s;
+}
+
+.records-controls .records-search {
+  flex: 1;
+  min-width: 220px;
+  margin-bottom: 0;
+}
+
+.records-refresh:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .records-search:focus-within {
